@@ -24,6 +24,9 @@ import org.apache.commons.math4.legacy.exception.MathIllegalStateException;
 import org.apache.commons.math4.legacy.exception.NoDataException;
 import org.apache.commons.math4.legacy.exception.NullArgumentException;
 import org.apache.commons.math4.legacy.exception.util.LocalizedFormats;
+import jdk.incubator.vector.DoubleVector;
+import jdk.incubator.vector.VectorOperators;
+import jdk.incubator.vector.VectorSpecies;
 
 /**
  * Implementation of {@link RealMatrix} using a {@code double[][]} array to
@@ -32,6 +35,8 @@ import org.apache.commons.math4.legacy.exception.util.LocalizedFormats;
 public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializable {
     /** Serializable version identifier. */
     private static final long serialVersionUID = -1067294169172445528L;
+    /** Vector species for double precision. */
+    private static final VectorSpecies<Double> SPECIES = DoubleVector.SPECIES_PREFERRED;
 
     /** Entries of the matrix. */
     private double[][] data;
@@ -39,18 +44,27 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /**
      * Creates a matrix with no data.
      */
-    public Array2DRowRealMatrix() {}
+    public Array2DRowRealMatrix() {
+    }
 
     /**
      * Create a new RealMatrix with the supplied row and column dimensions.
      *
-     * @param rowDimension Number of rows in the new matrix.
+     * @param rowDimension    Number of rows in the new matrix.
      * @param columnDimension Number of columns in the new matrix.
      * @throws org.apache.commons.math4.legacy.exception.NotStrictlyPositiveException
-     * if the row or column dimension is not positive.
+     *                                                                                if
+     *                                                                                the
+     *                                                                                row
+     *                                                                                or
+     *                                                                                column
+     *                                                                                dimension
+     *                                                                                is
+     *                                                                                not
+     *                                                                                positive.
      */
     public Array2DRowRealMatrix(final int rowDimension,
-                                final int columnDimension) {
+            final int columnDimension) {
         super(rowDimension, columnDimension);
         data = new double[rowDimension][columnDimension];
     }
@@ -58,14 +72,17 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /**
      * Create a new {@code RealMatrix} using the input array as the underlying
      * data array.
-     * <p>The input array is copied, not referenced. This constructor has
+     * <p>
+     * The input array is copied, not referenced. This constructor has
      * the same effect as calling {@link #Array2DRowRealMatrix(double[][], boolean)}
-     * with the second argument set to {@code true}.</p>
+     * with the second argument set to {@code true}.
+     * </p>
      *
      * @param d Data for the new matrix.
      * @throws DimensionMismatchException if {@code d} is not rectangular.
-     * @throws NoDataException if {@code d} row or column dimension is zero.
-     * @throws NullArgumentException if {@code d} is {@code null}.
+     * @throws NoDataException            if {@code d} row or column dimension is
+     *                                    zero.
+     * @throws NullArgumentException      if {@code d} is {@code null}.
      * @see #Array2DRowRealMatrix(double[][], boolean)
      */
     public Array2DRowRealMatrix(final double[][] d) {
@@ -80,12 +97,13 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
      * set to {@code false}. This will prevent the copying and improve
      * performance as no new array will be built and no data will be copied.
      *
-     * @param d Data for new matrix.
+     * @param d         Data for new matrix.
      * @param copyArray if {@code true}, the input array will be copied,
-     * otherwise it will be referenced.
+     *                  otherwise it will be referenced.
      * @throws DimensionMismatchException if {@code d} is not rectangular.
-     * @throws NoDataException if {@code d} row or column dimension is zero.
-     * @throws NullArgumentException if {@code d} is {@code null}.
+     * @throws NoDataException            if {@code d} row or column dimension is
+     *                                    zero.
+     * @throws NullArgumentException      if {@code d} is {@code null}.
      * @see #Array2DRowRealMatrix(double[][])
      */
     public Array2DRowRealMatrix(final double[][] d, final boolean copyArray) {
@@ -130,7 +148,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public RealMatrix createMatrix(final int rowDimension,
-                                   final int columnDimension) {
+            final int columnDimension) {
         return new Array2DRowRealMatrix(rowDimension, columnDimension);
     }
 
@@ -146,20 +164,27 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
      * @param m Matrix to be added.
      * @return {@code this + m}.
      * @throws MatrixDimensionMismatchException if {@code m} is not the same
-     * size as {@code this}.
+     *                                          size as {@code this}.
      */
     public Array2DRowRealMatrix add(final Array2DRowRealMatrix m) {
         // Safety check.
         checkAdd(m);
 
-        final int rowCount    = getRowDimension();
+        final int rowCount = getRowDimension();
         final int columnCount = getColumnDimension();
         final double[][] outData = new double[rowCount][columnCount];
         for (int row = 0; row < rowCount; row++) {
-            final double[] dataRow    = data[row];
-            final double[] mRow       = m.data[row];
+            final double[] dataRow = data[row];
+            final double[] mRow = m.data[row];
             final double[] outDataRow = outData[row];
-            for (int col = 0; col < columnCount; col++) {
+            int col = 0;
+            int upperBound = SPECIES.loopBound(columnCount);
+            for (; col < upperBound; col += SPECIES.length()) {
+                var va = DoubleVector.fromArray(SPECIES, dataRow, col);
+                var vb = DoubleVector.fromArray(SPECIES, mRow, col);
+                va.add(vb).intoArray(outDataRow, col);
+            }
+            for (; col < columnCount; col++) {
                 outDataRow[col] = dataRow[col] + mRow[col];
             }
         }
@@ -173,19 +198,26 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
      * @param m Matrix to be subtracted.
      * @return {@code this - m}
      * @throws MatrixDimensionMismatchException if {@code m} is not the same
-     * size as {@code this}.
+     *                                          size as {@code this}.
      */
     public Array2DRowRealMatrix subtract(final Array2DRowRealMatrix m) {
         checkAdd(m);
 
-        final int rowCount    = getRowDimension();
+        final int rowCount = getRowDimension();
         final int columnCount = getColumnDimension();
         final double[][] outData = new double[rowCount][columnCount];
         for (int row = 0; row < rowCount; row++) {
-            final double[] dataRow    = data[row];
-            final double[] mRow       = m.data[row];
+            final double[] dataRow = data[row];
+            final double[] mRow = m.data[row];
             final double[] outDataRow = outData[row];
-            for (int col = 0; col < columnCount; col++) {
+            int col = 0;
+            int upperBound = SPECIES.loopBound(columnCount);
+            for (; col < upperBound; col += SPECIES.length()) {
+                var va = DoubleVector.fromArray(SPECIES, dataRow, col);
+                var vb = DoubleVector.fromArray(SPECIES, mRow, col);
+                va.sub(vb).intoArray(outDataRow, col);
+            }
+            for (; col < columnCount; col++) {
                 outDataRow[col] = dataRow[col] - mRow[col];
             }
         }
@@ -199,7 +231,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
      * @param m matrix to postmultiply by
      * @return {@code this * m}
      * @throws DimensionMismatchException if
-     * {@code columnDimension(this) != rowDimension(m)}
+     *                                    {@code columnDimension(this) != rowDimension(m)}
      */
     public Array2DRowRealMatrix multiply(final Array2DRowRealMatrix m) {
         checkMultiply(m);
@@ -224,7 +256,16 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
             for (int row = 0; row < nRows; row++) {
                 final double[] dataRow = data[row];
                 double sum = 0;
-                for (int i = 0; i < nSum; i++) {
+                int i = 0;
+                int upperBound = SPECIES.loopBound(nSum);
+                var acc = DoubleVector.zero(SPECIES);
+                for (; i < upperBound; i += SPECIES.length()) {
+                    var v1 = DoubleVector.fromArray(SPECIES, dataRow, i);
+                    var v2 = DoubleVector.fromArray(SPECIES, mCol, i);
+                    acc = v1.fma(v2, acc);
+                }
+                sum = acc.reduceLanes(VectorOperators.ADD);
+                for (; i < nSum; i++) {
                     sum += dataRow[i] * mCol[i];
                 }
                 outData[row][col] = sum;
@@ -252,7 +293,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public void setSubMatrix(final double[][] subMatrix, final int row,
-                             final int column) {
+            final int column) {
         if (data == null) {
             if (row > 0) {
                 throw new MathIllegalStateException(LocalizedFormats.FIRST_ROWS_NOT_INITIALIZED_YET, row);
@@ -305,7 +346,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public void addToEntry(final int row, final int column,
-                           final double increment) {
+            final double increment) {
         MatrixUtils.checkMatrixIndex(this, row, column);
         data[row][column] += increment;
     }
@@ -313,7 +354,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public void multiplyEntry(final int row, final int column,
-                              final double factor) {
+            final double factor) {
         MatrixUtils.checkMatrixIndex(this, row, column);
         data[row][column] *= factor;
     }
@@ -342,7 +383,16 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
         for (int row = 0; row < nRows; row++) {
             final double[] dataRow = data[row];
             double sum = 0;
-            for (int i = 0; i < nCols; i++) {
+            int i = 0;
+            int upperBound = SPECIES.loopBound(nCols);
+            var acc = DoubleVector.zero(SPECIES);
+            for (; i < upperBound; i += SPECIES.length()) {
+                var v1 = DoubleVector.fromArray(SPECIES, dataRow, i);
+                var v2 = DoubleVector.fromArray(SPECIES, v, i);
+                acc = v1.fma(v2, acc);
+            }
+            sum = acc.reduceLanes(VectorOperators.ADD);
+            for (; i < nCols; i++) {
                 sum += dataRow[i] * v[i];
             }
             out[row] = sum;
@@ -374,7 +424,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public RealMatrix getSubMatrix(final int startRow, final int endRow,
-                                   final int startColumn, final int endColumn) {
+            final int startColumn, final int endColumn) {
         MatrixUtils.checkSubMatrixIndex(this, startRow, endRow, startColumn, endColumn);
         final int rowCount = endRow - startRow + 1;
         final int columnCount = endColumn - startColumn + 1;
@@ -391,7 +441,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInRowOrder(final RealMatrixChangingVisitor visitor) {
-        final int rows    = getRowDimension();
+        final int rows = getRowDimension();
         final int columns = getColumnDimension();
         visitor.start(rows, columns, 0, rows - 1, 0, columns - 1);
         for (int i = 0; i < rows; ++i) {
@@ -406,7 +456,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInRowOrder(final RealMatrixPreservingVisitor visitor) {
-        final int rows    = getRowDimension();
+        final int rows = getRowDimension();
         final int columns = getColumnDimension();
         visitor.start(rows, columns, 0, rows - 1, 0, columns - 1);
         for (int i = 0; i < rows; ++i) {
@@ -421,11 +471,11 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInRowOrder(final RealMatrixChangingVisitor visitor,
-                                 final int startRow, final int endRow,
-                                 final int startColumn, final int endColumn) {
+            final int startRow, final int endRow,
+            final int startColumn, final int endColumn) {
         MatrixUtils.checkSubMatrixIndex(this, startRow, endRow, startColumn, endColumn);
         visitor.start(getRowDimension(), getColumnDimension(),
-                      startRow, endRow, startColumn, endColumn);
+                startRow, endRow, startColumn, endColumn);
         for (int i = startRow; i <= endRow; ++i) {
             final double[] rowI = data[i];
             for (int j = startColumn; j <= endColumn; ++j) {
@@ -438,11 +488,11 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInRowOrder(final RealMatrixPreservingVisitor visitor,
-                                 final int startRow, final int endRow,
-                                 final int startColumn, final int endColumn) {
+            final int startRow, final int endRow,
+            final int startColumn, final int endColumn) {
         MatrixUtils.checkSubMatrixIndex(this, startRow, endRow, startColumn, endColumn);
         visitor.start(getRowDimension(), getColumnDimension(),
-                      startRow, endRow, startColumn, endColumn);
+                startRow, endRow, startColumn, endColumn);
         for (int i = startRow; i <= endRow; ++i) {
             final double[] rowI = data[i];
             for (int j = startColumn; j <= endColumn; ++j) {
@@ -455,7 +505,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInColumnOrder(final RealMatrixChangingVisitor visitor) {
-        final int rows    = getRowDimension();
+        final int rows = getRowDimension();
         final int columns = getColumnDimension();
         visitor.start(rows, columns, 0, rows - 1, 0, columns - 1);
         for (int j = 0; j < columns; ++j) {
@@ -470,7 +520,7 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInColumnOrder(final RealMatrixPreservingVisitor visitor) {
-        final int rows    = getRowDimension();
+        final int rows = getRowDimension();
         final int columns = getColumnDimension();
         visitor.start(rows, columns, 0, rows - 1, 0, columns - 1);
         for (int j = 0; j < columns; ++j) {
@@ -484,11 +534,11 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInColumnOrder(final RealMatrixChangingVisitor visitor,
-                                    final int startRow, final int endRow,
-                                    final int startColumn, final int endColumn) {
+            final int startRow, final int endRow,
+            final int startColumn, final int endColumn) {
         MatrixUtils.checkSubMatrixIndex(this, startRow, endRow, startColumn, endColumn);
         visitor.start(getRowDimension(), getColumnDimension(),
-                      startRow, endRow, startColumn, endColumn);
+                startRow, endRow, startColumn, endColumn);
         for (int j = startColumn; j <= endColumn; ++j) {
             for (int i = startRow; i <= endRow; ++i) {
                 final double[] rowI = data[i];
@@ -501,11 +551,11 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public double walkInColumnOrder(final RealMatrixPreservingVisitor visitor,
-                                    final int startRow, final int endRow,
-                                    final int startColumn, final int endColumn) {
+            final int startRow, final int endRow,
+            final int startColumn, final int endColumn) {
         MatrixUtils.checkSubMatrixIndex(this, startRow, endRow, startColumn, endColumn);
         visitor.start(getRowDimension(), getColumnDimension(),
-                      startRow, endRow, startColumn, endColumn);
+                startRow, endRow, startColumn, endColumn);
         for (int j = startColumn; j <= endColumn; ++j) {
             for (int i = startRow; i <= endRow; ++i) {
                 visitor.visit(i, j, data[i][j]);
@@ -533,9 +583,9 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
      * Replace data with a fresh copy of the input array.
      *
      * @param in Data to copy.
-     * @throws NoDataException if the input array is empty.
+     * @throws NoDataException            if the input array is empty.
      * @throws DimensionMismatchException if the input array is not rectangular.
-     * @throws NullArgumentException if the input array is {@code null}.
+     * @throws NullArgumentException      if the input array is {@code null}.
      */
     private void copyIn(final double[][] in) {
         setSubMatrix(in, 0, 0);
@@ -554,11 +604,11 @@ public class Array2DRowRealMatrix extends AbstractRealMatrix implements Serializ
     /** {@inheritDoc} */
     @Override
     public void setRow(final int row,
-                       final double[] array) {
+            final double[] array) {
         MatrixUtils.checkRowIndex(this, row);
         final int nCols = getColumnDimension();
         if (array.length != nCols) {
-                throw new MatrixDimensionMismatchException(1, array.length, 1, nCols);
+            throw new MatrixDimensionMismatchException(1, array.length, 1, nCols);
         }
         System.arraycopy(array, 0, data[row], 0, nCols);
     }
