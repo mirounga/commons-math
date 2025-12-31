@@ -131,6 +131,7 @@
   <modules>
     <module>examples-sofm</module>
     <module>examples-kmeans</module>
+    <module>examples-jmh</module>
   </modules>
 
 </project>
